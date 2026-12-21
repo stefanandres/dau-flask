@@ -38,7 +38,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Log in to the Container registry
-        if: ${{ github.ref == 'refs/heads/main' }}
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         uses: docker/login-action@327cd5a69de6c009b9ce71bce8395f28e651bf99
         with:
           registry: ${{ env.REGISTRY }}
@@ -50,26 +50,36 @@ jobs:
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,prefix={{branch}}-,format=long,enable=${{ github.event_name != 'pull_request' }}
 
       - name: Build and push Docker image
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
-          push: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
-          load: ${{ !(github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
-          tags: ${{ steps.meta.outputs.tags }}-${{ github.sha }}
+          push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+          load: ${{ !(github.ref == 'refs/heads/main' && github.event_name != 'pull_request') }}
+          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      - run: echo "tags=${{ steps.meta.outputs.tags }}-${{ github.sha }}" >> $GITHUB_OUTPUT
+      - name: Export tag
         id: export
-        name: Export tag
+        run: |
+          {
+            echo 'tags<<EOF'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Test image
         run: |
           set -exu
 
-          container_id=$(docker run -p 8080:8080 -d ${{ steps.meta.outputs.tags }}-${{ github.sha }})
+          IMAGE_TAG=$(echo "${{ steps.meta.outputs.tags }}" | head -n 1)
+          container_id=$(docker run -p 8080:8080 -d "$IMAGE_TAG")
           trap "docker rm -f $container_id" EXIT
           docker ps
           while [ "$(docker inspect -f '{{.State.Status}}' "$container_id")" != "running" ]; do
