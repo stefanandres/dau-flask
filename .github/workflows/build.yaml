@@ -31,7 +31,6 @@ jobs:
       packages: write
       pull-requests: write
     outputs:
-      # Add output with tags to pass to different sequential jobs below
       tags: ${{ steps.export.outputs.tags }}
 
     steps:
@@ -39,6 +38,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Log in to the Container registry
+        if: ${{ github.ref == 'refs/heads/main' }}
         uses: docker/login-action@327cd5a69de6c009b9ce71bce8395f28e651bf99
         with:
           registry: ${{ env.REGISTRY }}
@@ -47,19 +47,20 @@ jobs:
 
       - name: Extract metadata (tags, labels) for Docker
         id: meta
-        uses: docker/metadata-action@369eb591f429131d6889c46b94e711f089e6ca96 # v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
 
-      # initially https://github.com/actions/runner/issues/1039#issuecomment-895908863
       - name: Build and push Docker image
         id: push
-        uses: docker/build-push-action@ca877d9245402d1537745e0e356eab47c3520991 # v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: ${{ github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' }}
+          load: ${{ !(github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch') }}
           tags: ${{ steps.meta.outputs.tags }}-${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
+
       - run: echo "tags=${{ steps.meta.outputs.tags }}-${{ github.sha }}" >> $GITHUB_OUTPUT
         id: export
         name: Export tag
@@ -68,7 +69,8 @@ jobs:
         run: |
           set -exu
 
-          container_id=$(docker run -p 8080:8080 -d ${{ steps.meta.outputs.tags }}-${{ github.sha }} bash -c "python app.py run -h 0.0.0.0")
+          container_id=$(docker run -p 8080:8080 -d ${{ steps.meta.outputs.tags }}-${{ github.sha }})
+          trap "docker rm -f $container_id" EXIT
           docker ps
           while [ "$(docker inspect -f '{{.State.Status}}' "$container_id")" != "running" ]; do
             sleep 1
@@ -90,3 +92,4 @@ jobs:
         with:
           file-path: /tmp/output.txt
           comment-tag: "ci"
+

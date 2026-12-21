@@ -1,8 +1,16 @@
 from random import randint
 
-from flask import Flask, request
+from flask import Flask, Response
+from flask_talisman import Talisman
 
 app = Flask(__name__)
+
+# Security headers via Flask-Talisman
+csp = {
+    'default-src': "'none'",
+}
+
+Talisman(app, content_security_policy=csp, force_https=False)
 
 
 class Dau():
@@ -123,13 +131,25 @@ class Dau():
 
 @app.route('/')
 def root():
-    return '🫠'
+    """Root endpoint returns a simple emoji."""
+    return Response('🫠', mimetype='text/plain; charset=utf-8')
 
-@app.route('/<path:Url>')
-def dauify(Url):
-    dau = Dau(Url)
+@app.route('/<string:url>')
+def dauify(url):
+    """Convert input to dau-speak with input validation.
+    
+    Security: Rejects oversized input, path traversal attempts, and encoded characters.
+    """
+    if len(url) > 500:
+        return Response("Input too long", status=413, mimetype='text/plain')
 
-    return str(dau)
+    # Sanitize input - reject path traversal attempts
+    if '..' in url or '%' in url:
+        return Response("Invalid input", status=400, mimetype='text/plain')
+    
+    dau = Dau(url)
+
+    return Response(str(dau), mimetype='text/plain; charset=utf-8')
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8080)
